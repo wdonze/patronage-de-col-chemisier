@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>Patronage des cols</title>
+<meta name="claude:search" content="Formation interactive en français pour apprendre à tracer des cols à partir d’un patron de buste. Neuf modules : bases, courbures, pied de col, col rabattu, chemisier, col ouvert, blazer, châle, création. On avance étape par étape dans les tracés cotés et on règle des curseurs qui changent ensemble le patron à plat et le col en 3D. Navigation en forme de mètre ruban jaune.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600&family=Barlow+Semi+Condensed:wght@600;700&display=swap">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <div class="top"><strong>Patronage des cols</strong><button id="mesBtn" aria-expanded="false" aria-controls="mes"></button></div>
+  <nav id="nav" aria-label="Modules"></nav>
+</header>
+<form id="mes" hidden>
+  <label for="mBack">Demi-encolure dos<input id="mBack" type="number" min="4" max="14" step="0.1" inputmode="decimal"></label>
+  <label for="mFront">Demi-encolure devant<input id="mFront" type="number" min="7" max="24" step="0.1" inputmode="decimal"></label>
+  <label for="mCross">Croisure de boutonnage<input id="mCross" type="number" min="1" max="10" step="0.1" inputmode="decimal"></label>
+  <label for="mMode">La croisure correspond à<select id="mMode"><option value="total">la largeur totale superposée</option><option value="bord">la distance milieu devant – bord</option></select></label>
+  <p id="mNote"></p>
+</form>
+<main id="main"><p class="band">Chargement du cours…</p></main>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script src="js/geo.js"></script>
+<script src="js/view3d.js"></script>
+<script src="js/cols.js"></script>
+<script src="js/fig.js"></script>
+<script src="js/traces.js"></script>
+<script src="js/modules.js"></script>
+<script src="js/app.js"></script>
+</body>
+</html>
