@@ -12,6 +12,8 @@ ok('contrôle bloquant', !controls('pied', { back: 4, front: 7, ext: 1, patte: 2
 /* patte de boutonnage */
 ok('patte trop étroite', !controls('chem', { ...base, patte: 1.6 }, DEF.chem, {}).ok); ok('patte décentrée signalée', controls('chem', { ...base, patte: 5 }, DEF.chem, {}).alerts.some(a => /Patte de 5/.test(a.t)));
 { const q = mkPieces('chem', { ...base, patte: 5 }, DEF.chem, {}).find(x => x.id === 'patte'); prox('patte : deux largeurs', q.len('bas'), 10); prox('patte : milieu devant', q.marks[1].p[0], 3.3); }
+/* cassure haute : permise, signalée seulement si le revers passe dessous */
+{ const h = q => controls('blazer', base, { ...DEF.blazer, dep: 3, ...q }, {}), a = c => c.alerts.some(a => /très haute/.test(a.t)); ok('cassure à 3 cm permise', h({}).ok && !a(h({}))); ok('revers trop bas signalé', a(h({ lapel: 13 }))); }
 /* toutes les familles, tous les réglages à leurs bornes */
 const tol = []; for (const m of [0, 2, 3, 5].map(i => MESU[i])) for (const f in DEF) for (const r of REG[f].filter(r => !r[7]).concat([[null]])) for (const v of r[0] ? [r[2], r[3]] : [0]) { const p = { ...DEF[f] }; if (r[0]) p[r[0]] = v; let c; try { c = controls(f, m, p, {}); buildScene(COLS[f](m, p).scene); TR[f](m, p); } catch (e) { ok(f + ' ' + r[0] + ' ' + v, false, e.message); continue; }
   c.rows.forEach(x => ok(f + ' ' + r[0] + ' ' + v + ' ' + x.n, x.lvl === 'ok', x.a + '/' + x.b)); if (!c.ok) tol.push([m.back, f, r[0], v].join(' ')); }
