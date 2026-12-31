@@ -12,12 +12,15 @@ Page statique, sans build : ouvrir `index.html` (three.js et les polices viennen
 - `js/pdf.js` : PDF vectoriel A4, A3, A0 et SVG en millimètres.
 - `js/modeles.js` : réglages, bornes, matières, modèles. `js/montage.js` : couture. `js/espaces.js` : bibliothèque, atelier, couture, projets.
 
+- `js/feedback.js` : bouton de feedback. Notes dans la collection privée `feedback` de l'artifact (capacité `db`, lecture et écriture réservées au propriétaire), avec boîte d'envoi locale `cols-fb`.
+
 État unique : `st.p[famille]` sert au tracé, au laboratoire, à l'atelier, aux pièces et aux exports.
 La croisure place le bord du devant. La largeur de patte est une variable distincte, mesurée depuis ce bord.
 
 ## Tests
 
 - `node tests/geometrie.js` : longueurs, marges, bornes, exports, plans de coupe.
+- `node tests/feedback.js` : notes, liste commune, panne, export.
 - `node tests/page.js` : parcours dans un navigateur (Playwright ; `THREE_JS=/chemin/three.min.js` hors ligne).
 
 ## Modèle

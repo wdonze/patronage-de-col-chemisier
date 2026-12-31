@@ -219,4 +219,11 @@ $('#mMode').onchange = e => { st.mode = e.target.value; save(); head(); show(); 
 addEventListener('hashchange', () => { show(); scrollTo(0, 0); });
 const esp = Espaces({ $, $$, st, save, M, main, viewHTML, mkView, labFig, full, dl, head, show, setMat, mesOf, mesClean, addFlat: f => flats.push(f), addView: v => views.push(v) });
 head(); show();
+/* où se trouve le lecteur : page, titre à l'écran, étape du tracé, réglages */
+Feedback({ $, $$, dl, ou() {
+  const id = location.hash.slice(1), e = ESP.find(x => x[0] === id && id !== 'apprendre'), i = Math.max(0, MODS.findIndex(m => m.id === id)), fs = $('.full');
+  const t = fs ? [...$$('h1,h2', main)].filter(h => h.compareDocumentPosition(fs) & 4).at(-1) : $$('h1,h2', main).filter(h => h.offsetParent && h.getBoundingClientRect().top < innerHeight * .45).at(-1) || $('h1', main);
+  const z = t && (t.closest('.stepb') || t.closest('.band')), et = z && z.textContent.match(/Étape \d+ sur \d+/), fam = e ? st.fam : MODS[i].fam;
+  return { page: e ? e[1] : `Apprendre, module ${i} ${MODS[i].nav}`, lien: e ? id : MODS[i].id, section: t ? t.textContent.trim() : '', etape: et ? et[0].toLowerCase() : '', plein: !!fs, reglages: JSON.stringify({ mesures: mesOf(st), col: fam, ...(st.p[fam] || st.bande), matiere: st.mat }) };
+} });
 }
