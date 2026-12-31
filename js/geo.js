@@ -43,10 +43,11 @@ const strip = (pts, t, w) => { const q = at(pts, t); return add(q.p, dir(q.a + P
 const offset = (pts, L, w, n = 60, t0 = 0) => range(n, x => strip(pts, lerp(t0, L, x), typeof w === 'function' ? w(lerp(t0, L, x)) : w));
 
 /* ---------- Encolure du buste ---------- */
-const SLOPE_B = rad(20), SLOPE_F = rad(24), SHOULDER = 12.5;
+/* pente d'épaule : m.slope (dos), +4° devant ; 20° par défaut */
+const SHOULDER = 12.5;
 const _nk = new Map();
 function neckline(m) {
-  const key = m.back + '|' + m.front;
+  const SLOPE_B = rad(m.slope || 20), SLOPE_F = SLOPE_B + rad(4), key = [m.back, m.front, SLOPE_B].join('|');
   if (_nk.has(key)) return _nk.get(key);
   const depth = Math.min(2, m.back * .3);
   const backCurve = w => bez([0, -depth], [w * .62, -depth], add([w, 0], dir(PI / 2 - SLOPE_B), -depth * .62), [w, 0]);
@@ -54,7 +55,7 @@ function neckline(m) {
   /* Devant : dessiné tête en bas (corps vers le haut) pour s'assembler au dos par l'épaule. */
   const frontCurve = D => bez(E, add(E, dir(PI / 2 + SLOPE_F), D * .5), [w * .62, D], [0, D]);
   const D = solve(x => plen(frontCurve(x)) - m.front, .5, 60), front = frontCurve(D);
-  const r = { w, depth, D, E, A: [0, -depth], back, front, L: m.back + m.front, Tb: PI - SLOPE_B - SLOPE_F };
+  const r = { w, depth, D, E, sb: SLOPE_B, sf: SLOPE_F, err: plen(back) + plen(front) - m.back - m.front, A: [0, -depth], back, front, L: m.back + m.front, Tb: PI - SLOPE_B - SLOPE_F };
   /* Assemblage avec un chevauchement d'épaule (angle om) */
   r.join = om => {
     const rot = p => rotAbout(p, E, -(SLOPE_B + SLOPE_F) - om);
@@ -71,9 +72,11 @@ const profile = L => { const a = L * .12, b = L * .5, I = L - (a + b) / 2; retur
 /* Couture qui monte (rise>0) ou descend (rise<0) de |rise| cm au bout. */
 function riseSeam(p0, L, rise) {
   const g = profile(L), sg = Math.sign(rise) || 1;
-  const T = Math.abs(rise) < .005 ? 0 : solve(T => clo([0, 0], 0, L, s => T * g(s), 120)[120][1] - Math.abs(rise), 0, 1.5);
+  const T = Math.abs(rise) < .005 ? 0 : solve(T => clo([0, 0], 0, L, s => T * g(s), 120)[120][1] - Math.abs(rise), 0, 2.4);
   const k = s => sg * T * g(s);
-  return { pts: clo(p0, 0, L, k), k, T: sg * T };
+  const pts = clo(p0, 0, L, k);
+  /* err : écart entre la remontée demandée et la remontée obtenue (résidu du solveur) */
+  return { pts, k, T: sg * T, err: Math.abs(rise) - Math.abs(pts.at(-1)[1] - p0[1]) };
 }
 /* ---------- Règles de tombé (modèle de cônes, voir README) ---------- */
 /* Col d'une pièce fermé : hauteur de pied qui se forme seule. T = angle total de la couture (rad). */
@@ -87,33 +90,36 @@ const needSpread = (s, f) => .8 * Math.max(0, f - s) + .2;
 const verdict = d => d < -.55 ? -1 : d > .75 ? 1 : 0;
 
 /* ---------- Pied de col ---------- */
-function mkStand(m, { h, rise, hf = h - .5, ext = m.ext }) {
+function mkStand(m, { h, rise, dh = .5, hf = Math.max(1, h - dh), bout = 1, ext = m.ext }) {
   const L = m.back + m.front, S = riseSeam([0, 0], L, rise);
   const H = t => lerp(h, hf, sm(L * .45, L, t));
   const top = offset(S.pts, L, H);
-  const r = Math.min(ext, hf * .8), e0 = strip(S.pts, L, 0), e1 = strip(S.pts, L + ext, 0), e2 = strip(S.pts, L, hf);
+  const r = bout ? Math.min(ext, hf * .8) : .25, e0 = strip(S.pts, L, 0), e1 = strip(S.pts, L + ext, 0), e2 = strip(S.pts, L, hf);
   const cap = [e2].concat(bez(strip(S.pts, L + ext - r, hf), strip(S.pts, L + ext - r * .45, hf), strip(S.pts, L + ext, hf - r * .5), strip(S.pts, L + ext, hf - r - .001), 20), [e1]);
-  return { ...S, base: S.pts.concat([e1]), L, H, h, hf, top, topL: plen(top), cap, B: e0, D: e2, ext, outline: S.pts.concat(cap.slice().reverse(), top.slice().reverse()) };
+  return { ...S, base: S.pts.concat([e1]), L, H, h, hf, r, top, topL: plen(top), cap, B: e0, D: e2, ext, outline: S.pts.concat(cap.slice().reverse(), top.slice().reverse()) };
 }
 /* ---------- Tombant ou col d'une pièce, décrit sur sa couture ---------- */
-/* tip : {av: avancée au-delà du bout, w: hauteur au bout} ou round: rayon */
-function mkFall(seam, L, f, { av = 0, wt = f, round = 0 } = {}) {
-  const O = a => {
-    if (round) {
-      const r = Math.min(round, f * 1.4), a1 = .72;
-      if (a < a1) return [a / a1 * (L - r), f];
-      const q = (a - a1) / (1 - a1) * PI / 2; return [L - r + r * Math.sin(q), Math.max(.02, f * Math.cos(q))];
+/* av : avancée, wt : hauteur au bout, round : grand arrondi (Claudine), conv : bombé du bord, rond : rayon de pointe */
+function mkFall(seam, L, f, { av = 0, wt = f, round = 0, conv = 0, rond = 0 } = {}) {
+  let path;
+  if (round) {
+    const r = Math.min(round, f * 1.4);
+    path = range(40, t => [t * (L - r), f]).concat(range(40, t => [L - r + r * Math.sin(t * PI / 2), Math.max(.02, f * Math.cos(t * PI / 2))]).slice(1));
+  } else {
+    path = range(90, a => [a * (L + av), f + (wt - f) * Math.pow(a, 2.4) + conv * 4 * a * a * (1 - a) * 1.7]);
+    if (rond > .05) { /* congé de rayon « rond » entre le bord extérieur et le bord devant */
+      const P = path.at(-1), end = [L, 0], l = plen(path), r = Math.min(rond * 1.4, dist(P, end) * .8, l * .3), a = at(path, l - r), b = mix(P, end, r / dist(P, end));
+      path = part(path, 0, l - r, 70).concat(range(24, t => { const u = 1 - t; return [0, 1].map(i => u * u * a.p[i] + 2 * u * t * P[i] + t * t * b[i]); }).slice(1));
     }
-    const t = a * (L + av); return [t, f + (wt - f) * Math.pow(a, 2.4)];
-  };
-  const edge = range(90, a => { const [t, w] = O(a); return strip(seam, t, w); });
-  const endPt = at(seam, L).p;
-  return { O, edge, edgeL: plen(edge), tip: edge[90], end: endPt, outline: part(seam, 0, L, 80).concat(edge.slice().reverse()) };
+  }
+  const pl = plen(path), O = a => at(path, clamp(a, 0, .99999) * pl).p;
+  const edge = path.map(([t, w]) => strip(seam, t, w)), endPt = at(seam, L).p;
+  return { O, edge, edgeL: plen(edge), tip: edge.at(-1), coin: strip(seam, L + av, wt), end: endPt, outline: part(seam, 0, L, 80).concat(edge.slice().reverse()) };
 }
 /* ---------- Devant à revers ---------- */
 /* CF sur x=0, corps à gauche, croisure à droite. Coordonnées de cassure : y depuis R, w vers la droite. */
 function mkOpen(m, { s, f, dep, tilt, ext = m.ext }) {
-  const n = neckline(m), E = [-n.w, 0], sh = dir(SLOPE_F), q = .8 * s;
+  const n = neckline(m), E = [-n.w, 0], sh = dir(n.sf), q = .8 * s;
   const F = add(E, sh, q), B = [0, -n.D], R = [ext, -n.D - dep];
   const a = Math.atan2(F[1] - R[1], F[0] - R[0]), c = dir(a), nr = dir(a - PI / 2);
   const loc = p => { const d = sub(p, R); return [d[0] * c[0] + d[1] * c[1], d[0] * nr[0] + d[1] * nr[1]]; };

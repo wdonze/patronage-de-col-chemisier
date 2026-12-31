@@ -1,10 +1,14 @@
 {
 const $ = (s, r = document) => r.querySelector(s), $$ = (s, r = document) => [...r.querySelectorAll(s)];
-const KEY = 'cols-v1';
-let st = { back: 6.5, front: 14.2, cross: 3.4, mode: 'total', step: {}, lab: {}, tp: {} };
-try { const s = JSON.parse(localStorage.getItem(KEY)); if (s) st = { ...st, ...s }; } catch (e) { }
+const KEY = 'cols-v2';
+/* mesures : clé, champ, vide permis */
+const MES = [['back', 'mBack'], ['front', 'mFront'], ['cross', 'mCross'], ['patte', 'mPatte'], ['neck', 'mNeck', 1], ['neckTop', 'mTop', 1], ['neckH', 'mH', 1], ['shW', 'mSh', 1], ['slope', 'mSl', 1], ['bust', 'mBu', 1]];
+/* état unique du projet : st.p[famille] sert au tracé, au laboratoire, à l'atelier, aux pièces et à l'export */
+const st = { back: 6.5, front: 14.2, cross: 3.4, mode: 'total', patte: 3.4, neck: null, neckTop: null, neckH: null, shW: null, slope: null, bust: null, step: {}, bande: { D: 0, h: 4 }, p: JSON.parse(JSON.stringify(DEF)), fam: 'chem', nom: 'Mon col chemisier', notes: '', prod: { ...PROD0 }, mat: 'semi', projets: [], pid: null, expert: 0, mstep: 0 };
+try { const old = JSON.parse(localStorage.getItem('cols-v1')), s = JSON.parse(localStorage.getItem(KEY)); if (s) { Object.assign(st, s, { prod: { ...PROD0, ...s.prod } }); st.p = Object.fromEntries(Object.keys(DEF).map(k => [k, { ...DEF[k], ...((s.p || {})[k] || {}) }])); } else if (old) { ['back', 'front', 'cross', 'mode'].forEach(k => { if (old[k]) st[k] = old[k]; }); } } catch (e) { }
+const setMat = k => { MAT = { ...(TISSUS[k] || TISSUS.semi) }; }; setMat(st.mat);
 const save = () => { try { localStorage.setItem(KEY, JSON.stringify(st)); } catch (e) { } };
-const M = () => ({ back: st.back, front: st.front, ext: st.mode === 'total' ? st.cross / 2 : st.cross });
+const M = () => ({ patte: st.patte, neck: st.neck, neckTop: st.neckTop, neckH: st.neckH, shW: st.shW, slope: st.slope, bust: st.bust, back: st.back, front: st.front, ext: st.mode === 'total' ? st.cross / 2 : st.cross });
 const main = $('#main');
 let views = [], flats = [], cur = null;
 /* tout ce qui dépend de la taille se redessine ici */
@@ -12,10 +16,15 @@ const nbsp = new MutationObserver(() => { const w = document.createTreeWalker(ma
 const redraw = () => { flats.forEach(f => f()); views.forEach(v => v.draw()); };
 let raf = 0; const roMain = new ResizeObserver(() => { cancelAnimationFrame(raf); raf = requestAnimationFrame(redraw); }); roMain.observe(main);
 
-const viewHTML = (id, label) => `<div class="view" id="${id}"><canvas tabindex="0" role="img" aria-label="${label}. Glisser ou flèches du clavier pour tourner."></canvas><div class="cams"><button type="button" data-c="0,6">Face</button><button type="button" data-c="90,6">Profil</button><button type="button" data-c="180,10">Dos</button></div></div>`;
+const viewHTML = (id, label, opt) => `<div class="view${opt ? ' vopt' : ''}" id="${id}"><canvas tabindex="0" role="img" aria-label="${label}. Glisser ou flèches du clavier pour tourner."></canvas><div class="cams"><button type="button" data-c="0,6">Face</button><button type="button" data-c="90,6">Profil</button><button type="button" data-c="180,10">Dos</button>${opt ? '<button type="button" data-c="20,68">Dessus</button>' : ''}</div>${opt ? `<div class="vo"><button type="button" data-x>Transparence</button><select aria-label="Parties affichées"><option value="">Tout le col</option><option value="pied">Pied seul</option><option value="tombant">Tombant seul</option></select><button type="button" data-z="-1" aria-label="Zoom avant">+</button><button type="button" data-z="1" aria-label="Zoom arrière">−</button></div>` : ''}</div>`;
+/* plein écran : le même bloc, agrandi, avec ses cotes et ses boutons */
+let plein = null; const fermer = () => { if (!plein) return; const [e, b] = plein; plein = null; e.classList.remove('full'); document.body.classList.remove('nofs'); b.textContent = 'Plein écran'; b.focus(); requestAnimationFrame(redraw); };
+addEventListener('keydown', e => { if (e.key === 'Escape') fermer(); });
+const full = (el, host) => { const b = document.createElement('button'); b.type = 'button'; b.className = 'fs'; b.textContent = 'Plein écran'; b.onclick = () => { if (plein) return fermer(); plein = [el, b]; el.classList.add('full'); document.body.classList.add('nofs'); requestAnimationFrame(redraw); }; host.append(b); const x = document.createElement('button'); x.type = 'button'; x.className = 'fsx'; x.textContent = 'Revenir au cours'; x.onclick = fermer; el.prepend(x); };
 function mkView(id, o) {
   const box = $('#' + id), v = new Stage.View($('canvas', box), o); views.push(v);
   $$('.cams button', box).forEach(b => b.onclick = () => v.look(...b.dataset.c.split(',').map(Number)));
+  const vo = $('.vo', box); if (vo) { $('[data-x]', vo).onclick = e => { v.xray = !v.xray; e.target.setAttribute('aria-pressed', String(v.xray)); v.set(v.q); }; $('select', vo).onchange = e => { v.only = e.target.value; v.set(v.q); }; $$('[data-z]', vo).forEach(b => b.onclick = () => { v.d = clamp(v.d * (b.dataset.z > 0 ? 1.18 : .85), 22, 110); v.draw(); }); }
   if (!Stage.init()) box.insertAdjacentHTML('beforeend', '<p class="fail">La vue 3D demande WebGL, qui n’est pas disponible ici. Le tracé à plat et les explications restent utilisables.</p>');
   return v;
 }
@@ -31,19 +40,22 @@ function labFig(fam, c, p, ref) {
   return f;
 }
 const LINES_EXTRA = { ouvert: 1, blazer: 1, chale: 1 };
-function drawCoupe(svg, v) {
+function drawCoupe(svg, v, ou) {
+  if (ou === 'epaule' && v.data && v.data.coupeE) { const W = svg.clientWidth, H = svg.clientHeight, C = v.data.coupeE; if (!W) return; const k = H / 11, x = r => W * .42 + r * k, y = h => H * .5 - (h - C.y - 1) * k, d = Q => 'M' + Q.map(q => x(q[0]).toFixed(1) + ' ' + y(q[1]).toFixed(1)).join('L'), w = Math.max(3, MAT.ep * k * .45).toFixed(1); svg.innerHTML = `<path class="bd" d="${d(C.body)}L0 ${H}L0 0Z"/>` + (C.stand.length ? `<path class="st" style="stroke-width:${w}" d="${d(C.stand)}"/>` : '') + (C.fall.length ? `<path class="fa" style="stroke-width:${w}" d="${d(C.fall)}"/>` : '') + '<text x="10" y="20">Coupe à l’épaule</text>'; return; }
   const W = svg.clientWidth, H = svg.clientHeight; if (!W || !v.data) return; const k = H / 9.5, x = z => W * .52 + (z + 5.2) * k, y = h => H * .56 - (h - 2.2) * k;
   const back = range(60, t => { const h = lerp(12, -8, t); return [SEC(h)[2], h]; }), P = v.data.profile, d = Q => 'M' + Q.map(q => x(q[0]).toFixed(1) + ' ' + y(q[1]).toFixed(1)).join('L');
   const y0 = v.data.lines.encolure[0], cl = back.filter(q => q[1] < y0[1]), z3 = a => a.map(p => [p[2], p[1]]);
   svg.innerHTML = `<path class="bd" d="${d(back)}L${W} ${H}L${W} 0Z"/><path class="cl" d="${d([[y0[2], y0[1]]].concat(cl.map(q => [q[0] - .25, q[1]])))}L${d(cl.slice().reverse()).slice(1)}Z"/>` + (P.stand.length ? `<path class="st" d="${d(z3(P.stand))}"/>` : '') + `<path class="fa" d="${P.fall.length ? d(z3(P.fall)) : ''}"/><text x="10" y="20">Coupe au milieu dos</text>` + `<text x="${W - 10}" y="${H - 10}" text-anchor="end">Cou et dos</text>`;
 }
+/* le tracé et le laboratoire lisent les mêmes paramètres : l'un prévient l'autre */
+let sync = {}; const maj = from => Object.entries(sync).forEach(([k, f]) => k !== from && f());
 /* ---------- Tracé pas à pas ---------- */
 const KEYL = '<p class="key"><span style="color:var(--hot)"><i></i>nouvelle ligne</span><span><i style="border-color:var(--blue);border-top-style:dashed"></i>cassure ou pliure</span><span>Un carreau = 1 cm</span></p>';
 function traceHTML(id, title, tr) {
-  return `<section class="band" id="trace"><div><h2>${title}</h2>${tr.sl ? `<div class="sls" id="trs">${tr.sl.map(s => slHTML('t', s)).join('')}</div>` : ''}<div class="tr"><div><svg class="flat" role="img" aria-label="Tracé à plat de l’étape en cours"></svg>${KEYL}</div><div><div class="prog"></div><div aria-live="polite"><p class="num"></p><h3></h3><p class="fais"></p></div><details><summary>Pourquoi ?</summary><p></p></details><div class="btns"><button type="button" class="prev">Précédent</button><button type="button" class="next main">Suivant</button></div></div></div></div></section>`;
+  return `<section class="band" id="trace"><div><div class="tbar"><h2>${title}</h2></div>${tr.sl ? `<div class="sls" id="trs">${tr.sl.map(s => slHTML('t', s)).join('')}</div>` : ''}<div class="tr"><div><svg class="flat" role="img" aria-label="Tracé à plat de l’étape en cours"></svg>${KEYL}</div><div><div class="prog"></div><div aria-live="polite"><p class="num"></p><h3></h3><p class="fais"></p></div><details><summary>Pourquoi ?</summary><p></p></details><div class="btns nav2"><button type="button" class="prev">Précédent</button><button type="button" class="next main">Suivant</button></div></div></div></div></section>`;
 }
 function bindTrace(id, tr) {
-  const box = $('#trace'), svg = $('svg', box), p = { ...tr.p, ...(st.tp[id] || {}) }; let T;
+  const box = $('#trace'), svg = $('svg', box), p = tr.f === 'bases' ? {} : st.p[tr.f]; let T;
   const go = n => { st.step[id] = clamp(n, 0, T.steps.length - 1); save(); paint(); };
   const paint = () => {
     const i = clamp(st.step[id] || 0, 0, T.steps.length - 1), s = T.steps[i];
@@ -51,9 +63,11 @@ function bindTrace(id, tr) {
     $('.prev', box).disabled = !i; $('.next', box).disabled = i === T.steps.length - 1; $$('.prog button', box).forEach((b, j) => { b.className = j === i ? 'cur' : j < i ? 'on' : ''; });
   };
   const build = () => { T = TR[tr.f](M(), p); };
-  build(); $('.prog', box).innerHTML = T.steps.map((s, i) => `<button type="button" aria-label="Étape ${i + 1} : ${esc(s.t)}"></button>`).join('');
-  $$('.prog button', box).forEach((b, i) => b.onclick = () => go(i)); $('.prev', box).onclick = () => go((st.step[id] || 0) - 1); $('.next', box).onclick = () => go((st.step[id] || 0) + 1);
-  if (tr.sl) tr.sl.forEach(s => bindSl('t', s, p, () => { st.tp[id] = p; save(); build(); paint(); }));
+  const prog = () => { $('.prog', box).innerHTML = T.steps.map((s, i) => `<button type="button" aria-label="Étape ${i + 1} : ${esc(s.t)}"></button>`).join('');
+  $$('.prog button', box).forEach((b, i) => b.onclick = () => go(i)); };
+  build(); prog(); full($('.tr', box), $('.tbar', box)); $('.prev', box).onclick = () => go((st.step[id] || 0) - 1); $('.next', box).onclick = () => go((st.step[id] || 0) + 1);
+  const redo = () => { build(); prog(); paint(); }, shows = tr.sl ? tr.sl.map(s => bindSl('t', s, p, () => { save(); redo(); maj('trace'); })) : [];
+  sync.trace = () => { shows.forEach(f => f()); redo(); };
   flats.push(paint); paint();
 }
 /* ---------- Curseurs ---------- */
@@ -61,22 +75,25 @@ const fmt = (v, u) => u === 'cm+' ? (v > 0 ? '+' : v < 0 ? '−' : '') + cm(Math
 const slHTML = (pre, [k, l, a, b, s]) => `<div class="sl"><label for="${pre}-${k}"><span>${l}</span><output id="${pre}-${k}-v"></output></label><input type="range" id="${pre}-${k}" min="${a}" max="${b}" step="${s}"></div>`;
 function bindSl(pre, [k, , , , , u], p, cb) { const e = $(`#${pre}-${k}`), o = $(`#${pre}-${k}-v`), show = () => { e.value = p[k]; o.textContent = fmt(p[k], u); }; show(); e.oninput = () => { p[k] = +e.value; o.textContent = fmt(p[k], u); cb(k); }; return show; }
 /* ---------- Laboratoire ---------- */
-const labHTML = (m, L) => `<section class="band alt" id="labo"><div class="lab"><div><h2>Le laboratoire</h2><p>Le tracé et le volume bougent ensemble. Observe surtout la longueur du bord extérieur.</p></div><div class="pre">${L.pre.map(p => `<button type="button">${p[0]}</button>`).join('')}</div><div class="sls">${L.sl.map(s => slHTML('l', s)).join('')}${L.tog ? `<div class="sl"><label><span>${L.tog[1]}</span></label><div class="pre tog">${L.tog[2].map(o => `<button type="button" data-v="${o[1]}">${o[0]}</button>`).join('')}</div></div>` : ''}</div><p class="say" aria-live="polite"></p><div class="duo eq"><svg class="flat" role="img" aria-label="Tracé à plat"></svg>${viewHTML('labv', 'Col porté en trois dimensions')}</div><div class="under"><div class="bars"></div><svg class="coupe" role="img" aria-label="Coupe du col au milieu dos"></svg></div><p class="small">Modèle géométrique simplifié : il ignore l’épaisseur, l’élasticité et le poids du tissu. Il montre le sens et l’ordre de grandeur d’un réglage ; une toile reste nécessaire pour valider.</p></div></section>`;
+const labHTML = (m, L) => `<section class="band alt" id="labo"><div class="lab"><div><h2>Le laboratoire</h2><p>Le tracé et le volume bougent ensemble. Observe surtout la longueur du bord extérieur.</p></div>${m.fam !== 'bande' ? '<div class="essai"><p aria-live="polite"></p><button type="button" id="l-keep">Garder cet essai</button><button type="button" id="l-back">Revenir à mon col</button><button type="button" id="l-def">Valeurs du cours</button></div>' : ''}<div class="pre">${L.pre.map(p => `<button type="button">${p[0]}</button>`).join('')}</div><div class="sls">${L.sl.map(s => slHTML('l', s)).join('')}${L.tog ? `<div class="sl"><label><span>${L.tog[1]}</span></label><div class="pre tog">${L.tog[2].map(o => `<button type="button" data-v="${o[1]}">${o[0]}</button>`).join('')}</div></div>` : ''}</div><p class="say" aria-live="polite"></p><div class="duo eq"><svg class="flat" role="img" aria-label="Tracé à plat"></svg>${viewHTML('labv', 'Col porté en trois dimensions', 1)}</div><div class="under"><div class="bars"></div><div><svg class="coupe" role="img" aria-label="Coupe du col"></svg>${['bande', 'pied', 'chem', 'plat'].includes(m.fam) ? '<div class="pre cp"><button type="button" data-v="dos">Milieu dos</button><button type="button" data-v="epaule">Épaule</button></div>' : ''}</div></div><p class="small">Modèle géométrique : il tient compte d’une raideur de tissu choisie, pas du poids ni de l’élasticité. Les longueurs à plat sont exactes. Le tombé en 3D et les valeurs « nécessaires » sont des estimations, à valider sur une toile.</p></div></section>`;
 function bindLab(m, L) {
-  const box = $('#labo'), p = { ...L.p, ...(st.lab[m.id] || {}) }, svg = $('svg.flat', box), cp = $('svg.coupe', box), v = mkView('labv', { az: L.cam[0], el: L.cam[1], d: 52, ty: ['ouvert', 'blazer', 'chale'].includes(m.fam) ? -6 : -1.5 }); let c;
+  const box = $('#labo'), bande = m.fam === 'bande', mine = () => bande ? st.bande : st.p[m.fam], p = { ...L.p, ...mine() }, svg = $('svg.flat', box), cp = $('svg.coupe', box), v = mkView('labv', { az: L.cam[0], el: L.cam[1], d: 52, ty: ['ouvert', 'blazer', 'chale'].includes(m.fam) ? -6 : -1.5 }); let c, temp = false, ou = 'dos';
   /* cadre fixe : on voit la pièce se déformer, pas l'échelle changer */
   let bx = null; const frame = () => { const B = [L.p].concat(L.sl.flatMap(s => [s[2], s[3]].map(x => ({ ...L.p, [s[0]]: x })))).filter(q => m.fam !== 'bande' || q.D / q.h < 2.9); bx = unionBox(B.map(q => labFig(m.fam, calc(m.fam, q), q).box())); }; frame();
-  const paint = () => { drawFig(svg, labFig(m.fam, c, p), { box: unionBox([bx, labFig(m.fam, c, p).box()]), hi: false, pad: 30 }); drawCoupe(cp, v); };
+  const paint = () => { drawFig(svg, labFig(m.fam, c, p), { box: unionBox([bx, labFig(m.fam, c, p).box()]), hi: false, pad: 30 }); drawCoupe(cp, v, ou); $$('.cp button', box).forEach(b => b.setAttribute('aria-pressed', String(b.dataset.v === ou))); };
   const run = () => {
     c = calc(m.fam, p); v.set(c.scene); paint(); $('.say', box).innerHTML = L.say(c, p); const mx = Math.max(c.low, c.high), g = c.high - c.low, dos = m.fam === 'blazer' || m.fam === 'chale';
     $('.bars', box).innerHTML = `<div class="bar"><span>${dos ? 'Cassure, de l’épaule au milieu dos' : 'Couture d’encolure'}</span><b>${cm(c.low)}</b><i style="width:${c.low / mx * 100}%"></i></div><div class="bar o"><span>${m.fam === 'pied' ? 'Bord supérieur' : m.fam === 'bande' ? 'Bord libre' : 'Bord extérieur, à hauteur constante'}</span><b>${cm(c.high)}</b><i style="width:${c.high / mx * 100}%"></i></div><p>Différence : ${g > .05 ? '+' : g < -.05 ? '−' : ''}${cm(Math.abs(g))} sur la moitié du col. C’est elle qui donne la forme.</p>`;
-    $$('.tog button', box).forEach(b => b.setAttribute('aria-pressed', String(+b.dataset.v === p[L.tog[0]]))); st.lab[m.id] = p; save();
+    $$('.tog button', box).forEach(b => b.setAttribute('aria-pressed', String(+b.dataset.v === p[L.tog[0]]))); if (!temp) { Object.assign(mine(), p); save(); }
+    const es = $('.essai', box); if (es) { es.classList.toggle('on', temp); $('p', es).textContent = temp ? 'Essai en cours. Ton col n’a pas changé.' : 'Ces réglages sont ceux de ton col : le tracé et l’atelier les partagent.'; $('#l-keep').hidden = $('#l-back').hidden = !temp; $('#l-def').hidden = temp; }
   };
   let q = 0; const later = () => { if (!q) q = requestAnimationFrame(() => { q = 0; run(); }); };
   const lim = () => { if (m.fam === 'bande') p.D = clamp(p.D, -p.h, p.h * 2.9); };
-  const shows = L.sl.map(s => bindSl('l', s, p, () => { lim(); shows.forEach(f => f()); later(); })), set = o => { Object.assign(p, o); lim(); shows.forEach(f => f()); run(); };
-  $$('.lab>.pre button', box).forEach((b, i) => b.onclick = () => set(L.pre[i][1])); $$('.tog button', box).forEach(b => b.onclick = () => set({ [L.tog[0]]: +b.dataset.v }));
-  run(); flats.push(paint); return { set, v };
+  const shows = L.sl.map(s => bindSl('l', s, p, () => { lim(); shows.forEach(f => f()); later(); if (!temp) { Object.assign(mine(), p); maj('lab'); } })), set = (o, t = true) => { temp = t && !bande; Object.assign(p, o); lim(); shows.forEach(f => f()); run(); if (!temp) maj('lab'); };
+  sync.lab = () => { if (!temp) { Object.assign(p, mine()); shows.forEach(f => f()); later(); } };
+  if (!bande) { $('#l-keep').onclick = () => set({}, false); $('#l-back').onclick = () => set({ ...mine() }, false); $('#l-def').onclick = () => set({ ...DEF[m.fam] }, false); } $$('.cp button', box).forEach(b => b.onclick = () => { ou = b.dataset.v; paint(); });
+  $$('.lab>.pre button', box).forEach((b, i) => b.onclick = () => set(L.pre[i][1])); $$('.tog button', box).forEach(b => b.onclick = () => set({ [L.tog[0]]: +b.dataset.v }, temp));
+  run(); full($('.duo', box), $('h2', box) ? $('h2', box).parentNode : $('.pre', box)); flats.push(paint); return { set, v };
 }
 /* ---------- Diagnostic ---------- */
 const diagHTML = m => `<section class="band" id="diag"><div><h2>Diagnostic</h2><p>En rouge pointillé, le tracé fautif. En trait plein, la correction.</p></div><div class="diag">${m.diag.map((d, i) => `<article><svg class="flat" role="img" aria-label="Tracé fautif et tracé corrigé superposés"></svg><h3>${d.t}</h3><p><b>Cause.</b> ${d.c}</p><p><b>Correction à plat.</b> ${d.f}</p>${d.bad ? `<div class="btns"><button type="button" data-i="${i}" data-w="bad">Voir le défaut</button><button type="button" data-i="${i}" data-w="good">Corriger</button></div>` : ''}</article>`).join('')}</div></section>`;
@@ -139,7 +156,7 @@ const PAGE = {
     let path = [['start', -1]]; const tree = () => {
       $('#tree').innerHTML = path.map(([n, a], i) => n[1] === ':' ? (r => `<div class="res"><h3>${r[0]}</h3><p>${r[2]}</p><button type="button" id="tr-open">Ouvrir le module</button></div>`)(RESULT[n.slice(2)]) : `<div class="node"><p>${ARBRE[n][0]}</p><div class="opts">${ARBRE[n][1].map((o, j) => `<button type="button" data-n="${i}" data-j="${j}" aria-pressed="${a === j}">${o[0]}</button>`).join('')}</div></div>`).join('');
       $$('#tree .opts button').forEach(b => b.onclick = () => { const i = +b.dataset.n, j = +b.dataset.j; path = path.slice(0, i + 1); path[i][1] = j; path.push([ARBRE[path[i][0]][1][j][1], -1]); tree(); });
-      const o = $('#tr-open'); if (o) o.onclick = () => { const r = RESULT[path.at(-1)[0].slice(2)]; if (Object.keys(r[3]).length) st.lab[r[1]] = { ...(st.lab[r[1]] || {}), ...r[3] }; save(); location.hash = r[1]; };
+      const o = $('#tr-open'); if (o) o.onclick = () => { const r = RESULT[path.at(-1)[0].slice(2)]; const f = MODS.find(x => x.id === r[1]).fam; Object.assign(f === 'bande' ? st.bande : st.p[f], r[3]); save(); location.hash = r[1]; };
     }; tree();
     /* calculateur */
     const kp = { s: 2.5, f: 4.5 }; const kc = () => {
@@ -161,29 +178,45 @@ const PAGE = {
       dv = ['d1', 'd2'].map((id, j) => { const v = mkView(id, { az: d.cam[j][0], el: d.cam[j][1], d: d.fam === 'blazer' ? 62 : 50, ty: d.fam === 'blazer' ? -6 : -1 }); v.set(c.scene); return v; });
       $$('.q .opts button', box).forEach(b => b.onclick = () => { const a = +b.dataset.a, q = d.q[a], ok = +b.dataset.b === q[2]; b.className = ok ? 'ok' : 'ko'; const e = $$('.q .ex', box)[a]; e.textContent = ok ? 'Oui. ' + q[3] : 'Non. Regarde encore le col, puis réessaie.'; if (ok) $$('button', b.parentNode).forEach(x => x.disabled = true); });
       $('#dsol').onclick = () => { $('#dcor').hidden = false; const fig = labFig(d.fam, c, d.p); df = () => drawFig($('#dcor svg'), fig, { hi: false }); flats.push(df); df(); $('#dcor').scrollIntoView({ block: 'nearest', behavior: 'smooth' }); };
-      $('#dlab').onclick = () => { st.lab[d.mod] = { ...d.p }; save(); location.hash = d.mod; };
+      $('#dlab').onclick = () => { Object.assign(st.p[d.fam], d.p); save(); location.hash = d.mod; };
     };
     $$('.tabs button').forEach((b, i) => b.onclick = () => open(i)); open(0);
   }
 };
 function colPage(m) {
   const L = m.lab;
-  main.innerHTML = `<section class="band" style="padding-top:clamp(20px,3vw,36px)"><div class="duo">${viewHTML('res', 'Le col terminé, porté')}<div><h1>${m.t}</h1><p>${m.lead}</p><dl class="facts">${m.facts.map(f => `<div><dt>${f[0]}</dt><dd>${f[1]}</dd></div>`).join('')}</dl></div></div></section>` + filHTML(m.idea) + traceHTML(m.id, 'Le tracé pas à pas', m.trace) + labHTML(m, L) + (m.compare ? cmpHTML : '') + diagHTML(m);
-  const o = ['ouvert', 'blazer', 'chale'].includes(m.fam), v = mkView('res', { az: L.cam[0], el: L.cam[1], d: o ? 56 : 46, ty: o ? -6 : -.5 }); v.set(calc(m.fam, L.p).scene);
+  main.innerHTML = `<section class="band" style="padding-top:clamp(20px,3vw,36px)"><div class="duo">${viewHTML('res', 'Le col terminé, porté')}<div><h1>${m.t}</h1><p>${m.lead}</p><dl class="facts">${m.facts.map(f => `<div><dt>${f[0]}</dt><dd>${f[1]}</dd></div>`).join('')}</dl></div></div>${tocHTML(m)}</section>` + filHTML(m.idea) + traceHTML(m.id, 'Le tracé pas à pas', m.trace) + labHTML(m, L) + (m.compare ? cmpHTML : '') + diagHTML(m);
+  const o = ['ouvert', 'blazer', 'chale'].includes(m.fam), v = mkView('res', { az: L.cam[0], el: L.cam[1], d: o ? 56 : 46, ty: o ? -6 : -.5 }); v.set(calc(m.fam, { ...L.p }).scene); $$('.toc [data-t]').forEach(b => b.onclick = () => $('#' + b.dataset.t).scrollIntoView({ behavior: 'smooth', block: 'start' })); $('#versat').onclick = () => { if (st.fam !== m.fam) { st.fam = m.fam; st.pid = null; st.nom = FAM[m.fam][0]; } save(); location.hash = 'atelier'; };
   bindTrace(m.id, m.trace); const lab = bindLab(m, L); if (m.compare) bindCmp(); bindDiag(m, lab);
 }
+const tocHTML = m => `<nav class="toc" aria-label="Dans ce module">${[['trace', 'Tracé'], ['labo', 'Laboratoire'], ...(m.compare ? [['cmp', 'Comparaison']] : []), ['diag', 'Diagnostic']].map(x => `<button type="button" data-t="${x[0]}">${x[1]}</button>`).join('')}<button type="button" class="main" id="versat">Ouvrir dans l’atelier</button></nav>`;
+/* téléchargement : par Claude dans l'artifact, par le navigateur ailleurs */
+async function dl(filename, data) {
+  if (window.claude && window.claude.use) { try { const d = await window.claude.use('downloads'); if (!d) return 'L’enregistrement de fichiers n’est pas disponible dans cette vue. Ouvre la page dans claude.ai avec ton compte.'; await d.save({ filename, data }); return `${filename} est prêt.`; } catch (e) { return e && e.code === 'declined' ? 'Enregistrement annulé.' : e && e.code === 'rate_limited' ? 'Une demande est déjà ouverte. Attends un instant, puis réessaie.' : 'Le fichier n’a pas pu être enregistré ici. Essaie depuis un navigateur sur ordinateur.'; } }
+  const u = URL.createObjectURL(new Blob([data])), a = document.createElement('a'); a.href = u; a.download = filename; a.click(); setTimeout(() => URL.revokeObjectURL(u), 5e3); return `${filename} est téléchargé.`;
+}
+const mesOf = s => Object.fromEntries(MES.map(m => [m[0], s[m[0]]]).concat([['mode', s.mode]]));
+const mesClean = o => { const r = {}; MES.forEach(([k, i, opt]) => { const e = $('#' + i), v = o[k]; r[k] = Number.isFinite(v) ? clamp(v, +e.min, +e.max) : opt ? null : st[k]; }); r.mode = o.mode === 'bord' ? 'bord' : 'total'; return r; };
+const ESP = [['apprendre', 'Apprendre'], ['biblio', 'Cols'], ['atelier', 'Atelier'], ['couture', 'Couture'], ['projets', 'Projets']];
 function show() {
-  const id = location.hash.slice(1), i = Math.max(0, MODS.findIndex(m => m.id === id)), m = MODS[i]; views = []; flats = []; cur = m;
+  fermer(); const id = location.hash.slice(1); views = []; flats = []; sync = {};
+  const e = ['biblio', 'atelier', 'couture', 'projets'].includes(id) ? id : 'apprendre'; $$('#esp a').forEach(a => a.dataset.e === e ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current')); $('#nav').hidden = e !== 'apprendre'; hh();
+  if (e !== 'apprendre') { esp[e](); return; }
+  const i = Math.max(0, MODS.findIndex(m => m.id === id)), m = MODS[i]; cur = m; $('#esp a').hash = '#' + m.id;
   $$('#nav a').forEach((a, j) => j === i ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current'));
   (PAGE[m.id] || colPage)(m); main.insertAdjacentHTML('beforeend', nextHTML(i)); $$('[data-go]').forEach(b => b.onclick = () => { location.hash = b.dataset.go; });
 }
+const hh = () => document.documentElement.style.setProperty('--hh', $('header').offsetHeight + 'px'); addEventListener('resize', hh);
 /* ---------- En-tête et mesures ---------- */
+$('#esp').innerHTML = ESP.map(e => `<a href="#${e[0] === 'apprendre' ? 'bases' : e[0]}" data-e="${e[0]}">${e[1]}</a>`).join('');
 $('#nav').innerHTML = MODS.map((m, i) => `<a href="#${m.id}" aria-label="Module ${i} : ${m.t}"><b>${i}</b>${m.nav}</a>`).join('');
-const head = () => { $('#mesBtn').textContent = `Mes mesures : dos ${nb(st.back)}, devant ${nb(st.front)}, croisure ${nb(st.cross)}`; $('#mNote').innerHTML = `Demi-couture de col : <b>${cm(st.back + st.front)}</b>. Le bord du devant est tracé à <b>${new Intl.NumberFormat('fr-FR', { maximumFractionDigits: 2 }).format(M().ext)} cm</b> du milieu devant. Tous les tracés et volumes se recalculent.`; };
+const head = () => { MES.forEach(([k, i]) => { $('#' + i).value = st[k] ?? ''; }); $('#mMode').value = st.mode; $('#mesBtn').textContent = `Mes mesures : dos ${nb(st.back)}, devant ${nb(st.front)}, croisure ${nb(st.cross)}, patte ${nb(st.patte)}`; $('#mNote').innerHTML = `Demi-couture de col : <b>${cm(st.back + st.front)}</b>. Le bord du devant est tracé à <b>${new Intl.NumberFormat('fr-FR', { maximumFractionDigits: 2 }).format(M().ext)} cm</b> du milieu devant, la couture de patte à <b>${cm(Math.abs(st.patte - M().ext))}</b> de l’autre côté. ${Math.abs(st.patte - 2 * M().ext) > .1 ? `Les boutons ne sont pas centrés sur la patte : ils le seraient avec ${cm(2 * M().ext)}.` : 'Les boutons sont centrés sur la patte.'} Tous les tracés et volumes se recalculent.`; };
 $('#mesBtn').onclick = () => { const h = $('#mes').hidden = !$('#mes').hidden; $('#mesBtn').setAttribute('aria-expanded', String(!h)); if (!h) $('#mes').scrollIntoView({ block: 'center' }); };
 $('#mes').onsubmit = e => e.preventDefault();
-[['mBack', 'back'], ['mFront', 'front'], ['mCross', 'cross']].forEach(([i, k]) => { const e = $('#' + i); e.value = st[k]; e.onchange = () => { const v = parseFloat(e.value); st[k] = Number.isFinite(v) ? clamp(v, +e.min, +e.max) : st[k]; e.value = st[k]; save(); head(); show(); }; });
-$('#mMode').value = st.mode; $('#mMode').onchange = e => { st.mode = e.target.value; save(); head(); show(); };
+MES.forEach(([k, i, opt]) => { const e = $('#' + i); e.onchange = () => { const v = parseFloat(e.value), w = Number.isFinite(v) ? clamp(v, +e.min, +e.max) : opt ? null : st[k]; st[k] = w; save(); head(); show(); $('#mAl').textContent = Number.isFinite(v) && w !== v ? `${nb(v)} est hors des limites : la valeur est ramenée à ${nb(w)}.` : ''; }; });
+$('#mAuto').onclick = () => { MES.forEach(m => { if (m[2]) st[m[0]] = null; }); save(); head(); show(); };
+$('#mMode').onchange = e => { st.mode = e.target.value; save(); head(); show(); };
 addEventListener('hashchange', () => { show(); scrollTo(0, 0); });
+const esp = Espaces({ $, $$, st, save, M, main, viewHTML, mkView, labFig, full, dl, head, show, setMat, mesOf, mesClean, addFlat: f => flats.push(f), addView: v => views.push(v) });
 head(); show();
 }
